@@ -1,140 +1,42 @@
-name: "CI"
+name: CI
 
 on:
-    push:
-        branches: [ main ]
-    pull_request:
-        branches: [ main ]
-    workflow_dispatch:
+  push:
+    branches: ["*"]
+  pull_request:
+    branches: ["*"]
+  workflow_dispatch:
 
 permissions:
-    contents: read
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  cs:
+    uses: smnandre/.github/.github/workflows/CS.yml@main
+    with:
+      php-version: '8.3'
 
-    dep:
-        name: "Dependencies"
-        runs-on: ubuntu-latest
-        steps:
-            -   name: "Git: checkout"
-                uses: actions/checkout@v4
-            -   name: "PHP: setup 8.3 "
-                uses: shivammathur/setup-php@v2
-                with:
-                    php-version: '8.3'
-                    coverage: none
-                    tools: composer
-            -   name: "Composer: cache config"
-                id: composer-cache
-                run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
-            -   name: "Composer: cache restore"
-                uses: actions/cache@v4
-                with:
-                    path: ${{ steps.composer-cache.outputs.dir }}
-                    key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.json') }}
-                    restore-keys: ${{ runner.os }}-composer-
-            -   name: "Composer: validate"
-                run: composer validate --strict
-            -   name: "Composer: install"
-                run: composer install --prefer-dist --no-progress --no-suggest
-            -   name: "Composer: audit"
-                run: composer audit
+  sa:
+    uses: smnandre/.github/.github/workflows/SA.yml@main
+    with:
+      php-version: '8.3'
 
-    cs:
-        name: "Code style"
-        runs-on: ubuntu-latest
-        steps:
-            -   name: "Git: checkout"
-                uses: actions/checkout@v4
-            -   name: "PHP: setup 8.3"
-                uses: shivammathur/setup-php@v2
-                with:
-                    php-version: '8.3'
-                    coverage: none
-                    tools: php-cs-fixer
-            -   name: "Php-CS-Fixer: version"
-                run: php-cs-fixer -V
-            -   name: "Php-CS-Fixer: check"
-                run: php-cs-fixer check --diff
-
-    sa:
-        name: "Static Analysis"
-        runs-on: ubuntu-latest
-        steps:
-            -   name: "Git: checkout"
-                uses: actions/checkout@v4
-            -   name: "PHP: setup 8.3"
-                uses: shivammathur/setup-php@v2
-                with:
-                    php-version: '8.3'
-                    coverage: none
-            -   name: "Composer: cache config"
-                id: composer-cache
-                run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
-            -   name: "Composer: cache restore"
-                uses: actions/cache@v4
-                with:
-                    path: ${{ steps.composer-cache.outputs.dir }}
-                    key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.json') }}
-                    restore-keys: ${{ runner.os }}-composer-
-            -   name: "Composer: validate"
-                run: composer validate --strict
-            -   name: "Composer: update"
-                run: composer update --prefer-dist --no-progress
-            -   name: "PHPStan: version"
-                run: vendor/bin/phpstan --version
-            -   name: "PHPStan: analyse"
-                run: vendor/bin/phpstan analyse
-
-    tests:
-        name: "Tests (PHP ${{ matrix.php-version }}, ${{ matrix.dependency-versions }} deps)"
-        runs-on: ubuntu-latest
-        strategy:
-            fail-fast: false
-            matrix:
-                include:
-                    -   php-version: '8.3'
-                        dependency-versions: 'lowest'
-                    -   php-version: '8.3'
-                        dependency-versions: 'highest'
-                    -   php-version: '8.4'
-                        dependency-versions: 'highest'
-                    -   php-version: '8.5'
-                        dependency-versions: 'highest'
-        steps:
-            -   name: "Git: Checkout"
-                uses: actions/checkout@v4
-            -   name: "PHP: setup ${{ matrix.php-version }}"
-                uses: shivammathur/setup-php@v2
-                with:
-                  php-version: ${{ matrix.php-version }}
-                  coverage: xdebug
-                  ini-values: xdebug.mode=coverage
-            -   name: "PHP: php matcher"
-                run: |
-                    echo "::add-matcher::${{ runner.tool_cache }}/php.json"
-            -   name: "Composer: cache config"
-                id: composer-cache
-                run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
-            -   name: "Composer: cache restore"
-                uses: actions/cache@v4
-                with:
-                    path: ${{ steps.composer-cache.outputs.dir }}
-                    key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.json') }}
-                    restore-keys: ${{ runner.os }}-composer-
-            -   name: "Composer: validate"
-                run: composer validate --strict
-            -   name: "Composer: update (lowest)"
-                if: matrix.dependency-versions == 'lowest'
-                run: composer update --prefer-lowest --prefer-dist --no-progress
-            -   name: "Composer: update (highest)"
-                if: matrix.dependency-versions == 'highest'
-                run: composer update --prefer-dist --no-progress
-            -   name: "PHPUnit: version"
-                run: ./vendor/bin/phpunit --version
-            -   name: "PHPUnit: tests"
-                run: ./vendor/bin/phpunit --coverage-text --coverage-clover coverage.xml
-            -   name: "Codecov: upload"
-                uses: codecov/codecov-action@v4.0.1
-                with:
-                    token: ${{ secrets.CODECOV_TOKEN }}
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4', '8.5', '8.6']
+        dependencies: ['high']
+        include:
+          - php: '8.3'
+            dependencies: 'low'
+    uses: smnandre/.github/.github/workflows/tests.yml@main
+    with:
+      php-version: ${{ matrix.php }}
+      dependencies: ${{ matrix.dependencies }}
+      codecov: ${{ matrix.php == '8.5' && matrix.dependencies == 'high' }}
+    secrets: inherit
